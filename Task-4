@@ -1,0 +1,354 @@
+# data_automation_dashboard.py
+
+import streamlit as st
+import pandas as pd
+import numpy as np
+import plotly.express as px
+import plotly.figure_factory as ff
+from sklearn.impute import SimpleImputer
+from io import BytesIO
+
+# -------------------------------------------------
+# PAGE CONFIG
+# -------------------------------------------------
+
+st.set_page_config(
+    page_title="Data Cleaning & Reporting Automation",
+    page_icon="📊",
+    layout="wide"
+)
+
+st.title("📊 Automated Data Cleaning & Reporting Dashboard")
+
+# -------------------------------------------------
+# FILE UPLOAD
+# -------------------------------------------------
+
+uploaded_file = st.sidebar.file_uploader(
+    "Upload CSV or Excel File",
+    type=["csv", "xlsx"]
+)
+
+if uploaded_file is None:
+    st.info(
+        "Upload a CSV or Excel file to begin analysis."
+    )
+    st.stop()
+
+# -------------------------------------------------
+# LOAD DATA
+# -------------------------------------------------
+
+if uploaded_file.name.endswith(".csv"):
+    df = pd.read_csv(uploaded_file)
+else:
+    df = pd.read_excel(uploaded_file)
+
+raw_df = df.copy()
+
+# -------------------------------------------------
+# DATA OVERVIEW
+# -------------------------------------------------
+
+st.header("Dataset Overview")
+
+col1, col2, col3 = st.columns(3)
+
+col1.metric("Rows", len(df))
+col2.metric("Columns", len(df.columns))
+col3.metric("Missing Values", int(df.isna().sum().sum()))
+
+st.dataframe(df.head())
+
+# -------------------------------------------------
+# DATA CLEANING
+# -------------------------------------------------
+
+st.header("Automated Data Cleaning")
+
+duplicates = df.duplicated().sum()
+
+# Remove duplicates
+df = df.drop_duplicates()
+
+# Handle missing values
+numeric_cols = df.select_dtypes(
+    include=np.number
+).columns
+
+categorical_cols = df.select_dtypes(
+    exclude=np.number
+).columns
+
+if len(numeric_cols) > 0:
+
+    num_imputer = SimpleImputer(
+        strategy="median"
+    )
+
+    df[numeric_cols] = num_imputer.fit_transform(
+        df[numeric_cols]
+    )
+
+if len(categorical_cols) > 0:
+
+    cat_imputer = SimpleImputer(
+        strategy="most_frequent"
+    )
+
+    df[categorical_cols] = cat_imputer.fit_transform(
+        df[categorical_cols]
+    )
+
+# Standardize text columns
+for col in categorical_cols:
+
+    df[col] = (
+        df[col]
+        .astype(str)
+        .str.strip()
+        .str.title()
+    )
+
+# -------------------------------------------------
+# CLEANING REPORT
+# -------------------------------------------------
+
+st.subheader("Cleaning Summary")
+
+c1, c2, c3 = st.columns(3)
+
+c1.metric(
+    "Duplicates Removed",
+    duplicates
+)
+
+c2.metric(
+    "Rows After Cleaning",
+    len(df)
+)
+
+c3.metric(
+    "Missing Values Remaining",
+    int(df.isna().sum().sum())
+)
+
+# -------------------------------------------------
+# DATA QUALITY REPORT
+# -------------------------------------------------
+
+st.header("Data Quality Report")
+
+quality = pd.DataFrame({
+    "Column": df.columns,
+    "Data Type": df.dtypes.values,
+    "Missing Values": df.isnull().sum().values,
+    "Unique Values": df.nunique().values
+})
+
+st.dataframe(
+    quality,
+    use_container_width=True
+)
+
+# -------------------------------------------------
+# SUMMARY STATISTICS
+# -------------------------------------------------
+
+st.header("Summary Statistics")
+
+st.dataframe(
+    df.describe(include="all"),
+    use_container_width=True
+)
+
+# -------------------------------------------------
+# NUMERIC DISTRIBUTIONS
+# -------------------------------------------------
+
+st.header("Automated Visualizations")
+
+numeric_cols = df.select_dtypes(
+    include=np.number
+).columns
+
+selected_num = st.selectbox(
+    "Choose Numeric Column",
+    numeric_cols
+)
+
+fig = px.histogram(
+    df,
+    x=selected_num,
+    nbins=30,
+    title=f"Distribution of {selected_num}"
+)
+
+st.plotly_chart(
+    fig,
+    use_container_width=True
+)
+
+# -------------------------------------------------
+# BOXPLOT OUTLIERS
+# -------------------------------------------------
+
+fig_box = px.box(
+    df,
+    y=selected_num,
+    title=f"Outlier Detection - {selected_num}"
+)
+
+st.plotly_chart(
+    fig_box,
+    use_container_width=True
+)
+
+# -------------------------------------------------
+# CORRELATION HEATMAP
+# -------------------------------------------------
+
+if len(numeric_cols) > 1:
+
+    st.header("Correlation Analysis")
+
+    corr = df[numeric_cols].corr()
+
+    heatmap = ff.create_annotated_heatmap(
+        z=np.round(corr.values, 2),
+        x=list(corr.columns),
+        y=list(corr.index),
+        colorscale="Viridis"
+    )
+
+    st.plotly_chart(
+        heatmap,
+        use_container_width=True
+    )
+
+# -------------------------------------------------
+# CATEGORY ANALYSIS
+# -------------------------------------------------
+
+cat_cols = df.select_dtypes(
+    exclude=np.number
+).columns
+
+if len(cat_cols) > 0:
+
+    st.header("Category Analysis")
+
+    selected_cat = st.selectbox(
+        "Choose Category",
+        cat_cols
+    )
+
+    category_count = (
+        df[selected_cat]
+        .value_counts()
+        .reset_index()
+    )
+
+    category_count.columns = [
+        selected_cat,
+        "Count"
+    ]
+
+    fig_cat = px.bar(
+        category_count,
+        x=selected_cat,
+        y="Count",
+        title=f"{selected_cat} Distribution"
+    )
+
+    st.plotly_chart(
+        fig_cat,
+        use_container_width=True
+    )
+
+# -------------------------------------------------
+# KPI GENERATOR
+# -------------------------------------------------
+
+st.header("Business KPIs")
+
+kpi_df = pd.DataFrame()
+
+for col in numeric_cols:
+
+    kpi_df = pd.concat([
+        kpi_df,
+        pd.DataFrame({
+            "Metric": [
+                f"{col} Mean",
+                f"{col} Sum",
+                f"{col} Min",
+                f"{col} Max"
+            ],
+            "Value": [
+                round(df[col].mean(), 2),
+                round(df[col].sum(), 2),
+                round(df[col].min(), 2),
+                round(df[col].max(), 2)
+            ]
+        })
+    ])
+
+st.dataframe(
+    kpi_df,
+    use_container_width=True
+)
+
+# -------------------------------------------------
+# DOWNLOAD CLEANED DATA
+# -------------------------------------------------
+
+st.header("Export Cleaned Data")
+
+output = BytesIO()
+
+with pd.ExcelWriter(
+    output,
+    engine="openpyxl"
+) as writer:
+
+    df.to_excel(
+        writer,
+        index=False,
+        sheet_name="Cleaned_Data"
+    )
+
+excel_data = output.getvalue()
+
+st.download_button(
+    label="📥 Download Cleaned Excel",
+    data=excel_data,
+    file_name="cleaned_dataset.xlsx",
+    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+)
+
+# -------------------------------------------------
+# DOWNLOAD QUALITY REPORT
+# -------------------------------------------------
+
+quality_csv = quality.to_csv(
+    index=False
+)
+
+st.download_button(
+    label="📥 Download Data Quality Report",
+    data=quality_csv,
+    file_name="data_quality_report.csv",
+    mime="text/csv"
+)
+
+# -------------------------------------------------
+# FINAL CLEAN DATA PREVIEW
+# -------------------------------------------------
+
+st.header("Final Cleaned Dataset")
+
+st.dataframe(
+    df,
+    use_container_width=True
+)
